@@ -335,7 +335,7 @@ def _renderizar_card(row):
         '<div style="font-weight:700;font-size:14px;color:#111827;'
         f'margin-bottom:8px;">{cliente}</div>'
         '<div style="font-size:12px;color:#4b5563;margin-bottom:3px;">'
-        f'{segmento}</div>'
+        f'{segmento} | {html.escape(_texto(row.get("tipo_servico")) or "Contabilidade")}</div>'
         '<div style="font-size:12px;color:#4b5563;margin-bottom:8px;">'
         f'{regime}</div>'
         f'<div style="font-weight:700;font-size:15px;color:{cores["titulo"]};'
@@ -1242,6 +1242,15 @@ def tela_pipeline_comercial(
         )
         return
 
+    if "tipo_servico" not in df:
+        df["tipo_servico"] = "Contabilidade"
+    df["tipo_servico"] = df["tipo_servico"].fillna("Contabilidade")
+    tipo = st.selectbox("Tipo de serviço", ["Todos", "Contabilidade", "Fiscal", "Folha de Pagamento"], key="pipeline_tipo_servico")
+    if tipo != "Todos":
+        df = df[df["tipo_servico"] == tipo].copy()
+    if df.empty:
+        st.info("Nenhuma oportunidade neste filtro.")
+        return
     inicio, fim, periodo = _periodo_pipeline()
     st.caption(f"Período selecionado: {periodo}.")
 

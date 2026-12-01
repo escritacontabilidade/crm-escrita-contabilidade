@@ -11,6 +11,7 @@ from database import (
     get_origem_perguntas,
     get_perguntas_por_origem,
 )
+from servicos_especificos import formulario_servico, proposta_manual, TIPOS
 from pricing import calcular_preco_completo, calcular_custo_hora_real
 from validators import (
     validar_campos_basicos_cliente,
@@ -534,6 +535,10 @@ if is_cliente:
     }
     </style>
     """, unsafe_allow_html=True)
+if query_params.get("modo") in ("fiscal", "folha"):
+    formulario_servico(supabase, "Fiscal" if query_params.get("modo") == "fiscal" else "Folha de Pagamento")
+    st.stop()
+
 if is_constituicao:
     renderizar_formulario_constituicao()
     st.stop()
@@ -753,6 +758,7 @@ if is_cliente:
                         res_existente = supabase.table("leads_externos") \
                             .select("*") \
                             .eq("cnpj", cnpj_limpo) \
+                            .eq("tipo_servico", "Contabilidade") \
                             .eq("ativo", True) \
                             .limit(1) \
                             .execute()
@@ -878,10 +884,18 @@ else:
 
             if res_leads.data:
                 df_leads = pd.DataFrame(res_leads.data)
+                df_leads["tipo_servico"] = df_leads["tipo_servico"].fillna("Contabilidade")
+                filtro_servico = st.selectbox("Tipo de serviço", ["Todos", "Contabilidade", *TIPOS], key="leads_tipo_servico")
+                if filtro_servico != "Todos":
+                    df_leads = df_leads[df_leads["tipo_servico"] == filtro_servico]
+                if df_leads.empty:
+                    st.info("Nenhum lead neste filtro.")
+                    st.stop()
 
                 colunas_exibir = [
                     "id",
                     "nome_empresa",
+                    "tipo_servico",
                     "responsavel",
                     "tipo_unidade_cliente",
                     "tipo_unidade",
@@ -910,6 +924,10 @@ else:
                 lead_id = int(lead_escolhido.split("|")[0].strip())
                 lead_data = df_leads[df_leads["id"] == lead_id].iloc[0].to_dict()
 
+                if lead_data.get("tipo_servico") in TIPOS:
+                    st.subheader("Respostas do serviço solicitado")
+                    st.write(lead_data.get("descricao_atividades") or "")
+                    st.json(lead_data.get("respostas_segmento") or {})
                 st.divider()
                 st.subheader("Validação Comercial do Lead")
 
@@ -992,7 +1010,7 @@ else:
                 col_btn1, col_btn2, col_btn3 = st.columns(3)
 
                 with col_btn1:
-                    if st.button("Carregar para Precificação"):
+                    if st.button("Gerar proposta manual" if lead_data.get("tipo_servico") in TIPOS else "Carregar para Precificação"):
 
                         # Inicia uma proposta independente para o lead selecionado.
                         # Impede a reutilização do orçamento de outro cliente.
@@ -1109,7 +1127,9 @@ else:
         except Exception as e:
             st.error(f"Erro ao carregar leads arquivados: {e}")
             
-    if menu == "Nova Proposta":
+    if menu == "Nova Proposta" and (st.session_state.get("lead_em_analise") or {}).get("tipo_servico") in TIPOS:
+            proposta_manual(supabase, st.session_state["lead_em_analise"])
+    elif menu == "Nova Proposta":
             # Protege a edição de orçamento existente.
             # Se não estivermos editando, garante que uma nova proposta
             # não reutilize o ID de um orçamento anterior.
@@ -2136,6 +2156,7 @@ else:
                             ""
                         ),
                         "respostas_segmento": respostas_salvas,
+                        "tipo_servico": proposta_salva.get("tipo_servico", "Contabilidade"),
                     }
                 
                     # Usa o mecanismo de navegação que já corrigimos anteriormente
@@ -2399,6 +2420,10 @@ else:
         st.title("🔗 Coleta Externa de Dados")
         st.info("Envie o link abaixo para o prospecto preencher as informações iniciais.")
         st.code("https://crm-escrita-contabilidade.streamlit.app/?modo=cliente&embed=true")
+        st.write("Fiscal")
+        st.code("https://crm-escrita-contabilidade.streamlit.app/?modo=fiscal&embed=true")
+        st.write("Folha de pagamento")
+        st.code("https://crm-escrita-contabilidade.streamlit.app/?modo=folha&embed=true")
         
         st.divider()
         st.subheader("📥 Leads Recebidos")

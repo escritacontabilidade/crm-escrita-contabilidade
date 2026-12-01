@@ -142,7 +142,8 @@ def gerar_pdf_proposta_html(
     total_acrescimos=0,
 
     output_dir="propostas_geradas",
-    versao="alta"
+    versao="alta",
+    tipo_servico=None
 ):
     os.makedirs(output_dir, exist_ok=True)
 
@@ -381,7 +382,7 @@ def gerar_pdf_proposta_html(
 
 <body>
 
-    {% for n in range(1, 16) %}
+    {% for n in slides %}
         <section class="slide">
             <img class="slide-bg" src="{{ assets_dir }}/{{ n }}.{{ extensao_img }}">
 
@@ -420,6 +421,17 @@ def gerar_pdf_proposta_html(
         </section>
     {% endfor %}
 
+    {% if tipo_servico %}
+    <section class="anexo">
+        <h1>Escopo exclusivo — {{ tipo_servico }}</h1>
+        {% if tipo_servico == 'Fiscal' %}
+        <p>Escrituração fiscal, apuração de tributos e obrigações acessórias fiscais aplicáveis, conforme informações fornecidas e escopo contratado.</p>
+        {% else %}
+        <p>Processamento da folha de pagamento, pró-labore, admissões, desligamentos, férias, encargos e obrigações trabalhistas aplicáveis, conforme escopo contratado.</p>
+        {% endif %}
+        <p>Outros serviços contábeis não estão incluídos nesta proposta.</p>
+    </section>
+    {% endif %}
     <section class="anexo">
         <h1>Anexo — Dados da Proposta</h1>
     
@@ -453,9 +465,11 @@ def gerar_pdf_proposta_html(
 </html>
 """
 
-    template = Template(html_template)
+    template = Template(html_template, autoescape=bool(tipo_servico))
 
     html_final = template.render(
+        slides=[1,2,3,4,5,6,7,12] if tipo_servico else range(1,16),
+        tipo_servico=tipo_servico,
         assets_dir=assets_usados,
         extensao_img=extensao_img,
         nome_empresa=nome_empresa or "Nome da empresa",
