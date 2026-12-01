@@ -1,4 +1,7 @@
 import tempfile
+import math
+import json
+from numbers import Real
 import re
 import streamlit as st
 import pandas as pd
@@ -6,6 +9,34 @@ from proposal_html_builder import gerar_pdf_proposta_html
 from utils import upload_pdf_proposta_para_drive
 
 TIPOS = {'Fiscal': 'Fiscal', 'Folha de Pagamento': 'Pessoal'}
+
+def limpar_json(valor):
+    """Normaliza ausências do pandas e números não finitos para JSON."""
+    if isinstance(valor, dict):
+        return {k: limpar_json(v) for k, v in valor.items()}
+    if isinstance(valor, (list, tuple)):
+        return [limpar_json(v) for v in valor]
+    if valor is None or valor is pd.NA or valor is pd.NaT:
+        return None
+    if isinstance(valor, Real) and not math.isfinite(valor):
+        return None
+    if hasattr(valor, 'item'):
+        return limpar_json(valor.item())
+    return valor
+
+
+def tabela_respostas(respostas):
+    linhas = []
+    for k, v in (limpar_json(respostas) or {}).items():
+        if v is None:
+            texto = 'Não informado'
+        elif '(R$)' in k and isinstance(v, Real):
+            texto = 'R$ ' + f'{v:,.2f}'.translate(str.maketrans(',.', '.,'))
+        else:
+            texto = str(v)
+        linhas.append({'Pergunta': k, 'Resposta': texto})
+    return pd.DataFrame(linhas, columns=['Pergunta', 'Resposta'])
+
 
 def formulario_servico(supabase, tipo):
     st.image('Logo Escrita.png', width=200)
@@ -69,12 +100,13 @@ def formulario_servico(supabase, tipo):
 def proposta_manual(supabase, lead):
     if not st.session_state.get('autenticado'):
         st.stop()
+    lead = limpar_json(lead)
     tipo = lead['tipo_servico']
     st.title(f'Proposta comercial — {tipo}')
     st.write(lead.get('nome_empresa',''))
     respostas = lead.get('respostas_segmento') or {}
     st.write('Atividade:', lead.get('descricao_atividades') or '')
-    st.dataframe(pd.DataFrame([{'Pergunta': k, 'Resposta': str(v)} for k,v in respostas.items()]), hide_index=True, use_container_width=True)
+    st.dataframe(tabela_respostas(respostas), hide_index=True, use_container_width=True)
     lid = lead['id']
     try:
         existentes = supabase.table('orcamentos').select('*').eq('lead_id',lid).eq('ativo',True).order('id',desc=True).execute().data or []
@@ -91,6 +123,8 @@ def proposta_manual(supabase, lead):
         dados = dict(lead_id=lid, cliente=lead.get('nome_empresa'), cnpj=lead.get('cnpj'), responsavel=lead.get('responsavel'), email=lead.get('email'), telefone=lead.get('telefone') or lead.get('whatsapp'), segmento=lead.get('segmento') or 'Não informado', regime=lead.get('regime') or 'Não informado', plano='Manual', valor_calculado=valor, valor_final=valor, servicos_contratados=servicos, respostas_formulario=respostas, ativo=True)
         dados['proposta_json'] = {**dados, 'tipo_servico':tipo, 'descricao_atividades':lead.get('descricao_atividades'), 'faturamento_medio':lead.get('faturamento_medio') or 0}
         try:
+            dados = limpar_json(dados)
+            json.dumps(dados, allow_nan=False)
             with tempfile.TemporaryDirectory() as pasta:
                 pdf = gerar_pdf_proposta_html(nome_empresa=dados['cliente'], plano='Manual', valor_mensal=valor, servicos_contratados=servicos, respostas_cliente=respostas, cnpj=dados['cnpj'], responsavel=dados['responsavel'], email=dados['email'], telefone=dados['telefone'], regime=dados['regime'], segmento=dados['segmento'], faturamento_medio=lead.get('faturamento_medio') or 0, output_dir=pasta, versao='email', tipo_servico=tipo)
                 with open(pdf,'rb') as f: conteudo=f.read()
@@ -103,6 +137,8 @@ def proposta_manual(supabase, lead):
                     oid=supabase.table('orcamentos').insert({**dados,'status':'Em aberto'}).execute().data[0]['id']
                     st.session_state[chave]=oid
                 hist=dict(orcamento_id=oid, cliente=dados['cliente'], segmento=dados['segmento'], valor_total=valor, lead_id=lid, responsavel=dados['responsavel'], descricao_atividades=lead.get('descricao_atividades'), faturamento_medio=lead.get('faturamento_medio') or 0, regime=dados['regime'], tipo_servico=tipo, ativo=True)
+                hist = limpar_json(hist)
+                json.dumps(hist, allow_nan=False)
                 h=supabase.table('historico_vendas').select('id').eq('orcamento_id',oid).limit(1).execute().data
                 if h: supabase.table('historico_vendas').update(hist).eq('id',h[0]['id']).execute()
                 else: supabase.table('historico_vendas').insert({**hist,'status_comercial':'Em aberto'}).execute()
