@@ -11,7 +11,7 @@ from database import (
     get_origem_perguntas,
     get_perguntas_por_origem,
 )
-from servicos_especificos import formulario_servico, proposta_manual, TIPOS
+from servicos_especificos import formulario_servico, proposta_manual, TIPOS, tabela_respostas, limpar_json
 from pricing import calcular_preco_completo, calcular_custo_hora_real
 from validators import (
     validar_campos_basicos_cliente,
@@ -926,8 +926,8 @@ else:
 
                 if lead_data.get("tipo_servico") in TIPOS:
                     st.subheader("Respostas do serviço solicitado")
-                    st.write(lead_data.get("descricao_atividades") or "")
-                    st.json(lead_data.get("respostas_segmento") or {})
+                    st.write(limpar_json(lead_data.get("descricao_atividades")) or "")
+                    st.dataframe(tabela_respostas(lead_data.get("respostas_segmento")), hide_index=True, use_container_width=True)
                 st.divider()
                 st.subheader("Validação Comercial do Lead")
 
